@@ -118,6 +118,12 @@ web_request_t *mlfq_select_next(mlfq_scheduler_t *sched)
         {
             web_request_t *request = queue_dequeue(&sched->queues[i]);
 
+            // Safeguard completed requests
+            if (request && request->state == STATE_COMPLETED)
+            {
+                continue;
+            }
+
             if (request)
             {
                 if (request->response_time_ms < 0)
@@ -202,6 +208,9 @@ void mlfq_boost_priority(mlfq_scheduler_t *sched, web_request_t *request)
     if (!sched || !request)
         return;
 
+    if (request->state == STATE_COMPLETED)
+        return;
+
     if (request->priority_level > 0)
     {
         if (request->queue_node)
@@ -236,7 +245,7 @@ void mlfq_boost_all(mlfq_scheduler_t *sched)
         while (!queue_is_empty(&sched->queues[level]))
         {
             web_request_t *request = queue_dequeue(&sched->queues[level]);
-            if (request)
+            if (request && request->state != STATE_COMPLETED)
             {
                 request->priority_level = 0;
                 request->cpu_bursts = 0;
@@ -246,7 +255,8 @@ void mlfq_boost_all(mlfq_scheduler_t *sched)
         }
     }
 
-    if (sched->current && sched->current->priority_level > 0)
+    if (sched->current && sched->current->priority_level > 0 &&
+        sched->current->state != STATE_COMPLETED)
     {
         sched->current->priority_level = 0;
         sched->current->cpu_bursts = 0;
@@ -257,6 +267,10 @@ void mlfq_boost_all(mlfq_scheduler_t *sched)
 void mlfq_complete_request(mlfq_scheduler_t *sched, web_request_t *request)
 {
     if (!sched || !request)
+        return;
+
+    // Don't process the same request more than once
+    if (request->state == STATE_COMPLETED)
         return;
 
     struct timespec now;
